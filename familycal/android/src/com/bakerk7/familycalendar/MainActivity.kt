@@ -242,7 +242,7 @@ class MainActivity : Activity(), Host {
         nightClock = text("", 160f, Color.parseColor("#3A3F4A"), C.REG).apply { gravity = Gravity.CENTER }
         night.addView(nightClock, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
         root.addView(night, FrameLayout.LayoutParams(MATCH, MATCH))
-        root.removeView(doorBox); root.addView(doorBox)     // door pills stay visible over the night clock and the glance
+        root.removeView(doorBox); root.addView(doorBox)     // door pills stay visible over the night clock, but not over the glance
         setContentView(root)
         updateClock()
     }
@@ -394,7 +394,7 @@ class MainActivity : Activity(), Host {
         val onCal = page == "cal"
         profBar.visibility = if (onCal) View.VISIBLE else View.GONE
         band.visibility = profBar.visibility
-        fab.visibility = if (page == "rewards" || !prefs.getBoolean("show_fab", true)) View.GONE else View.VISIBLE
+        fab.visibility = if (page == "rewards" || !prefs.getBoolean("show_fab", true) || glance != null) View.GONE else View.VISIBLE
         camFab.visibility = if (BuildCfg.CAMERA_PKG.isEmpty()) View.GONE else fab.visibility
         softChrome()
         renderDoors()
@@ -605,8 +605,15 @@ class MainActivity : Activity(), Host {
             } catch (_: Exception) {}
         }, { if (controlsAt != 0L) { controlsAt = 0L; doorsJson = 0; renderDoors() } })
         ui.postDelayed(this, 3_000) } }
-    /** Door pills sit above ovl in z-order: hide them whenever any overlay (panel, details, settings, menu) is open. */
-    private fun syncDoorVis() { if (::doorBox.isInitialized) doorBox.visibility = if (ovl.childCount > 0) View.INVISIBLE else View.VISIBLE }
+    /** Door pills sit above ovl and night: hide them when any overlay is open, and hide doors plus the FAB row while the morning glance is showing. */
+    private fun syncDoorVis() {
+        if (::doorBox.isInitialized) doorBox.visibility = if (ovl.childCount > 0 || glance != null) View.INVISIBLE else View.VISIBLE
+        if (glance != null && ::fab.isInitialized) {
+            fab.visibility = View.GONE
+            camFab.visibility = View.GONE
+            renderControls()
+        }
+    }
     /** Explicit set-state calls, never blind toggle. No optimistic on/off rendering; HA is the source of truth. */
     private fun controlReached(key: String, want: Boolean): Boolean {
         val st = controls.optJSONObject(key) ?: return false
@@ -739,8 +746,12 @@ class MainActivity : Activity(), Host {
         val today = D.today()
         if (page != "cal" || anchor != today || choresDate != today) { page = "cal"; mode = "week"; anchor = today; choresDate = today; render(); refresh() }
         glance?.let { root.removeView(it) }
-        val g = FrameLayout(this).apply { setBackgroundColor(C.BG); isClickable = true; tag = if (forced) "forced" else ""; setOnClickListener { closeGlance() } }
-        glance = g; root.addView(g, root.indexOfChild(night), FrameLayout.LayoutParams(MATCH, MATCH))
+        val g = FrameLayout(this).apply {
+            setBackgroundColor(C.BG); isClickable = true; tag = if (forced) "forced" else ""; setOnClickListener { closeGlance() }
+            // above doorBox (re-added after night) and Soft FAB elevation (4) so nothing draws over the glance
+            elevation = fpx(12f)
+        }
+        glance = g; root.addView(g, FrameLayout.LayoutParams(MATCH, MATCH))
         fillGlance(g); updateClock(); refresh()
     }
     private fun fillGlance(g: FrameLayout) {
@@ -1561,7 +1572,7 @@ class MainActivity : Activity(), Host {
                 head("General")
                 row("Time zone", value(java.util.TimeZone.getDefault().getDisplayName(false, java.util.TimeZone.LONG).replace(" Standard", "")
                     .replace("Central Time", "Central Time"), false))
-                row("Floating Action Button (FAB)", sw("show_fab", true) { fab.visibility = if (prefs.getBoolean("show_fab", true) && page != "rewards") View.VISIBLE else View.GONE; camFab.visibility = if (BuildCfg.CAMERA_PKG.isEmpty()) View.GONE else fab.visibility; renderControls() })
+                row("Floating Action Button (FAB)", sw("show_fab", true) { fab.visibility = if (prefs.getBoolean("show_fab", true) && page != "rewards" && glance == null) View.VISIBLE else View.GONE; camFab.visibility = if (BuildCfg.CAMERA_PKG.isEmpty()) View.GONE else fab.visibility; renderControls() })
                 row("Use 24-hour format", sw("h24", false) { Fmt.h24 = prefs.getBoolean("h24", false); chipCache.clear(); render(); updateClock() })
                 row("Date format", value("MM/DD/YYYY", false))
                 row("Color style", styleSeg { settings(sec) })
