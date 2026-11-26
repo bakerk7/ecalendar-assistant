@@ -1445,7 +1445,7 @@ class MainActivity : Activity(), Host {
             b.addView(text(label, 12f, C.MUT)); val v = text("", 16f).apply { setPadding(0, px(6), 0, 0) }; b.addView(v); return b to v }
         val (db, dt) = vb("Date"); val (tb, tt) = vb("Time")
         fun upd() { dt.text = "${Fmt.DOW[D.dow(date)]}, ${D.short(date)}"; tt.text = if (tm < 0) "All day" else Fmt.clock(tm) }
-        db.setOnClickListener { val c = D.cal(date); DatePickerDialog(this, { _, y, m, d -> date = "%04d-%02d-%02d".format(y, m + 1, d); upd() }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show() }
+        // date-picker listener is attached after moveRepeatTo() below
         tb.setOnClickListener { val t0 = if (tm < 0) 8 * 60 else tm; TimePickerDialog(this, { _, hh, mm -> tm = hh * 60 + mm; adTref?.set(false); upd() }, t0 / 60, t0 % 60, Fmt.h24).show() }
         dr.addView(db, lp(0, px(62), 1f)); dr.addView(tb, lp(0, px(62), 1f).apply { leftMargin = px(14) })
         sheet.addView(dr, lp(MATCH, WRAP).apply { topMargin = px(12) })
@@ -1463,6 +1463,20 @@ class MainActivity : Activity(), Host {
         val (rr, _) = switchRow(Ico.REPEAT, "Repeat", rep) { rep = it; drawDays() }
         sheet.addView(rr, lp(MATCH, WRAP).apply { topMargin = px(12) })
         sheet.addView(dayRow); drawDays()
+        // The helper due-date rule is days[weekday] (Mon..Sun) AND start_date <= that day.
+        // Changing only start_date to a Saturday while days is still Friday-only hides the chore on both days.
+        // A single-weekday (or partial-week) series is shifted to the new date's weekday; "every day" is left alone.
+        fun moveRepeatTo(fromDate: String, newDate: String) {
+            if (!rep) return
+            val from = D.dow(fromDate); val to = D.dow(newDate)
+            if (from == to) return
+            val n = (0..6).count { days[it] == '1' }
+            if (n == 0 || n == 7) return
+            if (days[from] == '1') days.setCharAt(from, '0')
+            days.setCharAt(to, '1')
+            drawDays()
+        }
+        db.setOnClickListener { val c = D.cal(date); DatePickerDialog(this, { _, y, m, d -> val prev = date; date = "%04d-%02d-%02d".format(y, m + 1, d); moveRepeatTo(prev, date); upd() }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show() }
         sheet.addView(text("Repeat off = only on the date above.", 13f, C.MUT).apply { setPadding(0, px(8), 0, 0) })
         val foot = hbox(this, Gravity.CENTER_VERTICAL or Gravity.END).apply { setPadding(0, px(14), 0, 0) }
         if (ch != null) foot.addView(IconView(this, Ico(Ico.TRASH, C.RED, 28f, 1.8f), px(28)).apply { setOnClickListener {
@@ -1472,6 +1486,7 @@ class MainActivity : Activity(), Host {
             val t = title.text.toString().trim()
             if (t.isEmpty()) { toast("Add a title"); return@blueButton }
             if (sel.isEmpty()) { toast("Pick who it's for"); return@blueButton }
+            if (rep && date != origDate) moveRepeatTo(origDate, date)
             if (rep && !days.contains('1')) { toast("Pick at least one day"); return@blueButton }
             val b = JSONObject().put("title", t).put("emoji", emo).put("stars", stars)
                 .put("time", if (tm < 0) JSONObject.NULL else "%02d:%02d".format(tm / 60, tm % 60))
