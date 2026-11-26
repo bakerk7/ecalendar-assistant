@@ -18,7 +18,7 @@ import java.util.Calendar
 
 /** One thing drawn on the calendar: an event, or a chore shown as a stock-style "task". */
 class Chip(val title: String, val allDay: Boolean, val startMin: Int, val endMin: Int, val profs: List<Profile>,
-           val ev: Ev? = null, val chore: Chore? = null) {
+           val ev: Ev? = null, val chore: Chore? = null, val day: String = "") {
     val task get() = chore != null
     val done get() = chore?.done == true
     fun sub() = if (allDay || startMin < 0) "All day" else if (endMin > startMin) "${Fmt.clock(startMin)} - ${Fmt.clock(endMin)}" else Fmt.clock(startMin)

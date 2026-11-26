@@ -359,18 +359,18 @@ class MainActivity : Activity(), Host {
             if (filter.isNotEmpty() && e.profiles.none { it in filter }) continue
             val ps = e.profiles.map { prof(it) }.ifEmpty { listOf(prof("family")) }
             val multi = e.date != e.endDate
-            out += Chip(e.title, e.allDay || multi, if (multi) -1 else e.startMin, e.endMin, ps, ev = e)
+            out += Chip(e.title, e.allDay || multi, if (multi) -1 else e.startMin, e.endMin, ps, ev = e, day = date)
         }
         out.sortWith(compareBy({ !it.allDay }, { it.startMin }, { it.title }))
         val dayChores = choresByDate[date] ?: if (date == choresDate) chores else emptyList()
         if (prefs.getBoolean("chores_on_cal", true)) for (c in dayChores) {
             if (filter.isNotEmpty() && c.profile !in filter) continue
             if (c.done && !showDone) continue
-            out += Chip(c.title, true, -1, -1, listOf(prof(c.profile)), chore = c)
+            out += Chip(c.title, true, -1, -1, listOf(prof(c.profile)), chore = c, day = date)
         }
         out
     }
-    override fun onChip(c: Chip) { if (c.chore != null) choreCard(c.chore) else c.ev?.let { eventCard(it) } }
+    override fun onChip(c: Chip) { if (c.chore != null) choreCard(c.chore, c.day) else c.ev?.let { eventCard(it, c.day) } }
     override fun onDay(date: String) { anchor = date; mode = "day"; page = "cal"; render(); refresh() }
     override fun onAdd(date: String) = editEvent(null, date)
     override fun onWeek(start: String) { anchor = start; mode = "week"; render(); refresh() }
@@ -1142,13 +1142,14 @@ class MainActivity : Activity(), Host {
         draw(); return row
     }
 
-    private fun eventCard(e: Ev) {
+    private fun eventCard(e: Ev, occ: String = e.date) {
         val s = scrim()
         val c = card(px(610)).apply { setPadding(px(26), px(26), px(26), 0) }
         val h = hbox(this)
         h.addView(text(e.title, 24f, C.INK, C.BOLD, 2), lp(0, WRAP, 1f)); h.addView(closeX().margins(px(16))); c.addView(h)
-        val d = D.cal(e.date)
-        val whenTxt = "%02d/%02d/%04d/ %s ".format(d.get(Calendar.MONTH) + 1, d.get(Calendar.DAY_OF_MONTH), d.get(Calendar.YEAR), Fmt.DOWL[D.dow(e.date)]) +
+        val show = occ.ifEmpty { e.date }
+        val d = D.cal(show)
+        val whenTxt = "%02d/%02d/%04d/ %s ".format(d.get(Calendar.MONTH) + 1, d.get(Calendar.DAY_OF_MONTH), d.get(Calendar.YEAR), Fmt.DOWL[D.dow(show)]) +
             (if (e.allDay) "All day" else "${Fmt.hm(e.start)} - ${Fmt.hm(e.end)}") + if (e.date != e.endDate) "  →  ${D.short(e.endDate)}" else ""
         c.addView(text(whenTxt, 16f, C.INK).apply { setPadding(0, px(18), 0, px(4)) })
         val sel = e.profiles.filter { it != "family" }.toMutableSet(); val orig = sel.toSet()
@@ -1166,26 +1167,26 @@ class MainActivity : Activity(), Host {
             foot.addView(IconView(this, Ico(Ico.TRASH, C.RED, 28f, 1.8f), px(28)).apply { setOnClickListener {
                 confirm("Delete event?", "Delete “${e.title}”" + (if (e.recurring) " and all its repeats?" else "?"), "Delete") {
                     api.call("DELETE", "/api/events/${e.id}", null, { toast("Deleted"); refresh() }, { toast(it) }) } } })
-            foot.addView(IconView(this, Ico(Ico.PENCIL, C.INK, 28f, 1.8f), px(28)).apply { setOnClickListener { closeOverlay(); editEvent(e, e.date) } }.margins(px(30)))
+            foot.addView(IconView(this, Ico(Ico.PENCIL, C.INK, 28f, 1.8f), px(28)).apply { setOnClickListener { closeOverlay(); editEvent(e, occ.ifEmpty { e.date }) } }.margins(px(30)))
         }
         foot.addView(blueButton("Done") { if (sel != orig) saveTags(e, sel); closeOverlay() }.margins(px(30)))
         c.addView(foot, lp(MATCH, WRAP))
         s.addView(c)
     }
 
-    private fun choreCard(ch: Chore) {
+    private fun choreCard(ch: Chore, day: String = ch.date) {
         val p = prof(ch.profile)
         val s = scrim()
         val c = card(px(560)).apply { setPadding(px(26), px(26), px(26), px(22)) }
         val h = hbox(this); h.addView(text("${ch.emoji} ${ch.title}", 24f, C.INK, C.BOLD, 2), lp(0, WRAP, 1f)); h.addView(closeX()); c.addView(h)
         c.addView(infoRow(Ico.PERSON, hbox(this).apply { addView(Avatar(context, p, px(26))); addView(text(p.name, 15f).apply { setPadding(px(8), 0, 0, 0) }) }))
-        val cd = ch.date.ifEmpty { choresDate }
+        val cd = day.ifEmpty { ch.date.ifEmpty { choresDate } }
         val dayS = if (cd == D.today()) "Today" else D.short(cd)
         val rep = if (ch.onceDate.isNotEmpty()) "Once" else if (ch.days == "1111111") "Every day" else (0..6).filter { ch.days[it] == '1' }.joinToString(",") { Fmt.DOW[it] }
         c.addView(infoRow(Ico.CLOCK, text("$dayS · " + (if (ch.time.length >= 5) Fmt.clock(mins(ch.time)) else "All day") + if (ch.stars > 0) " · ${ch.stars} stars" else "", 15f)))
         c.addView(infoRow(Ico.REPEAT, text(rep, 15f)))
         val b = hbox(this, Gravity.CENTER_VERTICAL or Gravity.END).apply { setPadding(0, px(24), 0, 0) }
-        b.addView(IconView(this, Ico(Ico.PENCIL, C.INK, 28f, 1.8f), px(28)).apply { setOnClickListener { closeOverlay(); editTask(ch) } }, lp(px(28), px(28)).apply { rightMargin = px(30) })
+        b.addView(IconView(this, Ico(Ico.PENCIL, C.INK, 28f, 1.8f), px(28)).apply { setOnClickListener { closeOverlay(); editTask(ch, cd) } }, lp(px(28), px(28)).apply { rightMargin = px(30) })
         b.addView(blueButton(if (ch.done) "Mark not done" else "Mark done") { closeOverlay(); toggleChore(ch) })
         c.addView(b, lp(MATCH, WRAP)); s.addView(c)
     }
@@ -1241,8 +1242,11 @@ class MainActivity : Activity(), Host {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; setPadding(px(16), px(18), px(16), px(18))
         }
         sheet.addView(field(title), lp(MATCH, WRAP))
-        var date = e?.date ?: day
-        var endDate = e?.endDate ?: date
+        // Recurring chips are expanded occurrences; show the tapped day's date, not the series start.
+        val occDate = if (e?.recurring == true) day.ifEmpty { e.date } else (e?.date ?: day)
+        val occEnd = if (e == null) occDate else D.add(occDate, D.span(e.date, e.endDate))
+        var date = occDate
+        var endDate = occEnd
         var allDay = e?.allDay ?: false
         val now = Calendar.getInstance()
         var sMin = e?.startMin?.takeIf { it >= 0 } ?: minOf((now.get(Calendar.HOUR_OF_DAY) + 1) * 60, 22 * 60)
@@ -1365,8 +1369,10 @@ class MainActivity : Activity(), Host {
             val t = title.text.toString().trim()
             if (t.isEmpty()) { toast("Add a title"); return@blueButton }
             if (!allDay && endDate == date && eMin <= sMin) { toast("End time is before start"); return@blueButton }
-            val d0 = if (e?.recurring == true && !repTouched) e.seriesStart.take(10) else date
-            val d1 = if (e?.recurring == true && !repTouched) d0 else endDate
+            // Series start is what the helper/Google RRULE is anchored to. Keep it unless the user changed the date.
+            val series0 = e?.seriesStart?.take(10).orEmpty().ifEmpty { e?.date ?: date }
+            val d0 = if (e?.recurring == true && date == occDate) series0 else date
+            val d1 = if (e?.recurring == true && date == occDate && endDate == occEnd) D.add(d0, D.span(occDate, occEnd)) else endDate
             val body = JSONObject().put("title", t).put("all_day", allDay).put("profiles", JSONArray(profiles.map { it.id }.filter { it in sel }))
                 .put("description", desc.text.toString().trim()).put("anniversary", anniv)
                 .put("reminders", JSONArray(if (rem >= 0) listOf(rem) else emptyList<Int>()))
@@ -1392,7 +1398,7 @@ class MainActivity : Activity(), Host {
     private fun drawCalsLater() = ui.post { drawCalsFn() }
 
     /** Stock "Add Task" sheet: title, icon, assignee(s), stars, date, time / all day, repeat days. One chore per assignee on the server. */
-    private fun editTask(ch: Chore?) {
+    private fun editTask(ch: Chore?, day: String? = null) {
         val s = scrim()
         val outer = vbox(this).apply { setBackgroundColor(Color.WHITE); isClickable = true; setPadding(px(26), px(26), px(26), px(22)) }
         val h = hbox(this); h.addView(text(if (ch == null) "Add Task" else "Edit Task", 26f, C.INK, C.BOLD), lp(0, WRAP, 1f)); h.addView(closeX()); outer.addView(h)
@@ -1427,7 +1433,12 @@ class MainActivity : Activity(), Host {
         sr.addView(text("+", 20f, C.BLUE, C.MED).apply { gravity = Gravity.CENTER; background = oval(Color.WHITE); setOnClickListener { step(1) } }, lp(px(36), px(36)))
         sheet.addView(sr, lp(MATCH, WRAP).apply { topMargin = px(12) })
         // date + time
-        var date = ch?.onceDate?.ifEmpty { null } ?: ch?.startDate?.ifEmpty { null } ?: choresDate
+        var date = when {
+            ch == null -> (day ?: choresDate)
+            ch.onceDate.isNotEmpty() -> ch.onceDate
+            else -> (day?.ifEmpty { null } ?: ch.date.ifEmpty { null } ?: ch.startDate.ifEmpty { choresDate })
+        }
+        val origDate = date
         var tm = mins(ch?.time)
         val dr = hbox(this)
         fun vb(label: String): Pair<LinearLayout, TextView> { val b = vbox(this).apply { background = round(C.FIELD, 8f); setPadding(px(14), px(10), px(14), px(12)) }
@@ -1464,7 +1475,10 @@ class MainActivity : Activity(), Host {
             if (rep && !days.contains('1')) { toast("Pick at least one day"); return@blueButton }
             val b = JSONObject().put("title", t).put("emoji", emo).put("stars", stars)
                 .put("time", if (tm < 0) JSONObject.NULL else "%02d:%02d".format(tm / 60, tm % 60))
-            if (rep) b.put("days", days.toString()).put("start_date", date).put("once_date", JSONObject.NULL) else b.put("once_date", date).put("start_date", date)
+            if (rep) b.put("days", days.toString())
+                .put("start_date", if (ch != null && date == origDate && ch.startDate.isNotEmpty()) ch.startDate else date)
+                .put("once_date", JSONObject.NULL)
+            else b.put("once_date", date).put("start_date", date)
             hideKb(title); closeOverlay()
             if (ch == null) api.post("/api/chores", b.put("profile_ids", JSONArray(people.map { it.id }.filter { it in sel })), { toast("Task added"); refresh() }, { toast(it) })
             else api.call("PATCH", "/api/chores/${ch.id}", b.put("profile_id", sel.first()), { toast("Saved"); refresh() }, { toast(it) })

@@ -10,6 +10,13 @@ object D {
         clear(); set(s.substring(0, 4).toInt(), s.substring(5, 7).toInt() - 1, s.substring(8, 10).toInt(), 12, 0)
     }
     fun add(s: String, days: Int) = iso(cal(s).apply { add(Calendar.DAY_OF_MONTH, days) })
+    /** Whole days from a to b (noon-based so DST does not shift the count). */
+    fun span(a: String, b: String): Int {
+        if (a.isEmpty() || b.isEmpty()) return 0
+        val ca = cal(a).apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+        val cb = cal(b).apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+        return ((cb.timeInMillis - ca.timeInMillis) / 86_400_000L).toInt()
+    }
     fun addMonths(s: String, m: Int) = iso(cal(s).apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, m) })
     /** 0 = Monday … 6 = Sunday */
     fun dow(s: String) = (cal(s).get(Calendar.DAY_OF_WEEK) + 5) % 7
