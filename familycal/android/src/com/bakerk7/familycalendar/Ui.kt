@@ -188,7 +188,28 @@ object Img {
         val raw = get("av_$id") ?: return null
         if (sizePx <= 0 || (raw.width == sizePx && raw.height == sizePx)) return raw
         val key = "av_${id}_$sizePx"
-        return cache.getOrPut(key) { Bitmap.createScaledBitmap(raw, sizePx, sizePx, true) }
+        return cache.getOrPut(key) { downsample(raw, sizePx) }
+    }
+    // The app is software-rendered (hardwareAccelerated=false). A single bilinear
+    // scale from a 512px photo down to a 44px chip aliases and looks pixelated;
+    // stepping by halves approximates area filtering.
+    private fun downsample(src: Bitmap, size: Int): Bitmap {
+        if (size <= 0) return src
+        var b = src
+        var w = b.width
+        var h = b.height
+        var owned = false
+        while (w / 2 >= size && h / 2 >= size) {
+            w /= 2; h /= 2
+            val next = Bitmap.createScaledBitmap(b, w, h, true)
+            if (owned && b !== src) b.recycle()
+            b = next
+            owned = true
+        }
+        if (w == size && h == size) return b
+        val out = Bitmap.createScaledBitmap(b, size, size, true)
+        if (owned && b !== src) b.recycle()
+        return out
     }
 }
 
