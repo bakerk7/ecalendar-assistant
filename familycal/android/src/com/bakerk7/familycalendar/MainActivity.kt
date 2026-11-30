@@ -100,7 +100,8 @@ class MainActivity : Activity(), Host {
         api = Api(this)
         mode = prefs.getString("default_view", "week")!!; showDone = prefs.getBoolean("show_completed", false); Fmt.h24 = prefs.getBoolean("h24", false)
         Style.cur = prefs.getString("color_style", Style.CLASSIC)!!
-        Font.cur = prefs.getString("font_size", Font.MEDIUM)!!
+        Font.pref = prefs.getString("font_size", Font.MEDIUM)!!
+        Font.cur = if (Font.pref == Font.SMALL) Font.SMALL else Font.MEDIUM
         takeConfig(intent)
         if (prefs.getBoolean("keep_on", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -296,6 +297,9 @@ class MainActivity : Activity(), Host {
     }
 
     // ================================================================= data
+    /** Days shown in the home rolling week view (today + 6), used by Font Size Auto. */
+    private fun autoWeekDays() = (0..6).map { D.add(D.today(), it) }
+
     private fun range(): Pair<String, String> = when (mode) {
         "day" -> anchor to anchor
         "schedule" -> anchor to D.add(anchor, 2)
@@ -343,6 +347,7 @@ class MainActivity : Activity(), Host {
         // Cached /api/home states are display-only: a live poll is required before controls are enabled.
         controlsAt = 0L
         Rem.store(this, j.optJSONArray("reminders"))
+        Font.applyAuto(events, autoWeekDays())
         chipCache.clear()
     }
 
@@ -1510,18 +1515,24 @@ class MainActivity : Activity(), Host {
     /** Stock full-screen Settings: back chevron + left menu (General / Calendar / Tasks / Sleep / Connection / About). */
     private var setSec = "General"
     /** Settings ▸ General ▸ Color style: segmented Classic / Pastel / Gray pastel (stock pill look, selected = BLUE). */
-    /** Settings ▸ General ▸ Font Size: stock radio row, Small / Medium only (Medium = current sizes). */
+    /** Settings ▸ General ▸ Font Size: stock radio row, Small / Medium / Auto (Medium = current sizes). */
     private fun fontRadios(after: () -> Unit): View = hbox(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        for ((id, label) in listOf(Font.SMALL to "Small", Font.MEDIUM to "Medium")) {
-            val on = Font.cur == id
+        for ((id, label) in listOf(Font.SMALL to "Small", Font.MEDIUM to "Medium", Font.AUTO to "Auto")) {
+            val on = Font.pref == id
             val item = hbox(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), 0, 0, 0)
                 addView(FrameLayout(context).apply {
                     background = oval(Color.TRANSPARENT, if (on) C.BLUE else Color.parseColor("#C9CED6"), 2f)
                     if (on) addView(View(context).apply { background = oval(C.BLUE) }, FrameLayout.LayoutParams(px(8), px(8), Gravity.CENTER))
                 }, lp(px(18), px(18)))
                 addView(text(label, 15f, C.INK).apply { setPadding(px(8), 0, 0, 0) })
-                setOnClickListener { if (Font.cur != id) { Font.cur = id; prefs.edit().putString("font_size", id).apply(); chipCache.clear(); render(); after() } }
+                setOnClickListener {
+                    if (Font.pref == id) return@setOnClickListener
+                    Font.pref = id
+                    prefs.edit().putString("font_size", id).apply()
+                    if (Font.applyAuto(events, autoWeekDays())) { chipCache.clear(); render() }
+                    after()
+                }
             }
             addView(item)
         }
@@ -1789,7 +1800,7 @@ class MainActivity : Activity(), Host {
         if (woke) ui.post { maybeGlance() }
         glance?.let { if (it.tag != "forced" && !inGlanceWindow(m)) closeGlance() }
         renderDoors()
-        if (prefs.getString("last_day", "") != today) { prefs.edit().putString("last_day", today).apply(); if (mode != "month") anchor = today; chipCache.clear(); ui.post { render(); refresh() } }
+        if (prefs.getString("last_day", "") != today) { prefs.edit().putString("last_day", today).apply(); if (mode != "month") anchor = today; Font.applyAuto(events, autoWeekDays()); chipCache.clear(); ui.post { render(); refresh() } }
     }
 
     /** Wall display: Back closes overlays, then returns to the home week; never drops to the launcher. */

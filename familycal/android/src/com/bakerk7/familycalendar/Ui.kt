@@ -68,12 +68,31 @@ fun titleInk(p: Profile) = Style.pal(p, base(p))?.title ?: C.INK
 /** 1px task-chip edge (Gray pastel only), 0 = none. */
 fun taskEdge(p: Profile) = Style.pal(p, base(p))?.edge ?: 0
 
-/** Settings ▸ General ▸ Font Size: "medium" (default, current sizes) or "small" (compact week/day chips). Medium values are the stock literals so Medium stays pixel-identical. */
+/** Settings ▸ General ▸ Font Size: "medium" (default), "small", or "auto".
+ *  [pref] is what the user picked (including Auto). [cur] is the applied size, only "small" or "medium",
+ *  so existing Font.s / Font.small call sites stay valid. Auto uses Small if any day in the current
+ *  rolling week (today + 6) has 5 or more calendar events (not chores); otherwise Medium. */
 object Font {
-    const val MEDIUM = "medium"; const val SMALL = "small"
+    const val MEDIUM = "medium"; const val SMALL = "small"; const val AUTO = "auto"
+    var pref = MEDIUM
     var cur = MEDIUM
     val small get() = cur == SMALL
     fun s(medium: Float, small: Float) = if (cur == SMALL) small else medium
+
+    /** Returns true if the applied size changed (caller should clear chip cache and re-layout). */
+    fun applyAuto(events: List<Ev>, weekDays: List<String>): Boolean {
+        val want = if (pref != AUTO) {
+            if (pref == SMALL) SMALL else MEDIUM
+        } else {
+            val busy = weekDays.any { d ->
+                d.length == 10 && events.count { e -> e.date.length == 10 && e.date <= d && e.endDate >= d } >= 5
+            }
+            if (busy) SMALL else MEDIUM
+        }
+        if (cur == want) return false
+        cur = want
+        return true
+    }
 }
 
 /** Settings ▸ Color style: "classic" (default, stock colours), "pastel", "gray" (= Soft pastel; was Gray pastel). Palettes from familycalendar/pastel/palette.md. */
