@@ -71,7 +71,7 @@ fun taskEdge(p: Profile) = Style.pal(p, base(p))?.edge ?: 0
 /** Settings ▸ General ▸ Font Size: "medium" (default), "small", or "auto".
  *  [pref] is what the user picked (including Auto). [cur] is the applied size, only "small" or "medium",
  *  so existing Font.s / Font.small call sites stay valid. Auto uses Small if any day in the current
- *  rolling week (today + 6) has 5 or more calendar events (not chores); otherwise Medium. */
+ *  rolling week (today + 6) has 6 or more calendar events (not chores); otherwise Medium. */
 object Font {
     const val MEDIUM = "medium"; const val SMALL = "small"; const val AUTO = "auto"
     var pref = MEDIUM
@@ -85,7 +85,7 @@ object Font {
             if (pref == SMALL) SMALL else MEDIUM
         } else {
             val busy = weekDays.any { d ->
-                d.length == 10 && events.count { e -> e.date.length == 10 && e.date <= d && e.endDate >= d } >= 5
+                d.length == 10 && events.count { e -> e.date.length == 10 && e.date <= d && e.endDate >= d } >= 6
             }
             if (busy) SMALL else MEDIUM
         }
