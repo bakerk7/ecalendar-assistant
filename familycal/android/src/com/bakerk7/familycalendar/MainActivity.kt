@@ -38,6 +38,7 @@ class MainActivity : Activity(), Host {
     private var events = listOf<Ev>()
     private var chores = listOf<Chore>()
     private var rewards = listOf<Reward>()
+    private var editingReward: Reward? = null
     private var cals = listOf<Cal>()
     private var weather: Weather? = null
     private var toTag = 0
@@ -976,7 +977,7 @@ class MainActivity : Activity(), Host {
     }
 
     // ================================================================= overlays (in-tree, no Dialog windows)
-    private fun closeOverlay() { currentFocus?.let { hideKb(it); it.clearFocus() }; hideKb(root); ovl.removeAllViews() }
+    private fun closeOverlay() { currentFocus?.let { hideKb(it); it.clearFocus() }; hideKb(root); ovl.removeAllViews(); editingReward = null }
 
     // ---- on-screen keyboard control (kiosk/HOME: no nav bar, so the IME needs its own way out)
     private lateinit var kbBtn: TextView
@@ -1617,6 +1618,7 @@ class MainActivity : Activity(), Host {
 
     private fun settings(sec: String = setSec) {
         setSec = sec
+        if (sec != "Rewards") editingReward = null
         ovl.removeAllViews()
         val root2 = hbox(this, Gravity.TOP).apply { setBackgroundColor(Color.WHITE); isClickable = true }
         ovl.addView(root2, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -1760,26 +1762,30 @@ class MainActivity : Activity(), Host {
                 row("Show it now", value("")) { closeOverlay(); showGlance() }
             }
             "Rewards" -> {
-                head("Rewards")
-                body.addView(text("Kids earn stars by finishing chores and spend them on rewards from the Rewards page. Tap a profile there to give or take points.", 14f, C.MUT, lines = 3).apply { setPadding(0, 0, 0, px(14)) })
-                if (rewards.isEmpty()) row("No rewards yet", null, false)
-                for (r in rewards) {
-                    val who = r.profile?.let { pmap[it]?.name } ?: "Everyone"
-                    row("${r.emoji.ifEmpty { "🎁" }}  ${r.title}", hbox(this).apply {
-                        addView(text("⭐ ${r.cost}  ·  $who", 15f, C.MUT))
-                        addView(text("Delete", 15f, C.RED).apply { setPadding(px(24), px(10), 0, px(10)); setOnClickListener {
-                            confirm("Delete reward", "Remove “${r.title}”? Stars already spent are not affected.", "Delete") {
-                                api.call("DELETE", "/api/rewards/${r.id}", null, { rewards = rewards.filter { it.id != r.id }; refresh(); settings("Rewards") }, { toast(it) }) } } })
-                    })
+                val edit = editingReward
+                head(if (edit != null) "Edit reward" else "Rewards")
+                body.addView(text("Kids earn stars by finishing chores and spend them on rewards from the Rewards page. Tap a profile there to give or take points. Tap a reward below to edit it.", 14f, C.MUT, lines = 4).apply { setPadding(0, 0, 0, px(14)) })
+                if (edit == null) {
+                    if (rewards.isEmpty()) row("No rewards yet", null, false)
+                    for (r in rewards) {
+                        val who = r.profile?.let { pmap[it]?.name } ?: "Everyone"
+                        row("${r.emoji.ifEmpty { "🎁" }}  ${r.title}", hbox(this).apply {
+                            addView(text("⭐ ${r.cost}  ·  $who", 15f, C.MUT))
+                            addView(text("Delete", 15f, C.RED).apply { setPadding(px(24), px(10), 0, px(10)); setOnClickListener {
+                                confirm("Delete reward", "Remove “${r.title}”? Stars already spent are not affected.", "Delete") {
+                                    api.call("DELETE", "/api/rewards/${r.id}", null, { rewards = rewards.filter { it.id != r.id }; refresh(); settings("Rewards") }, { toast(it) }) } } })
+                        }, true) { editingReward = r; settings("Rewards") }
+                    }
+                    head("Add a reward")
                 }
-                head("Add a reward")
                 fun fld(h: String, w: Int) = EditText(this).apply { hint = h; setSingleLine(); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fpx(16f)); background = round(C.FIELD, 8f); setPadding(px(14), px(12), px(14), px(12)) }
                 val em = fld("🎁", 0); val ti = fld("Reward, e.g. Pick the movie", 0)
-                var cost = 20; var forId: String? = null
+                var cost = edit?.cost ?: 20; var forId: String? = edit?.profile
+                if (edit != null) { em.setText(edit.emoji); ti.setText(edit.title) }
                 val fr = hbox(this); fr.addView(em, lp(px(80), WRAP)); fr.addView(ti, lp(0, WRAP, 1f).apply { leftMargin = px(10) }); body.addView(fr, lp(MATCH, WRAP))
                 val costTv = text("⭐ $cost", 16f, C.INK).apply { gravity = Gravity.CENTER }
                 fun step(lbl: String, d: Int) = text(lbl, 20f, C.BLUE, C.MED).apply { gravity = Gravity.CENTER; background = round(C.FIELD, 18f); setOnClickListener { cost = (cost + d).coerceIn(1, 999); costTv.text = "⭐ $cost" } }
-                val forTv = text("For: Everyone", 16f, C.BLUE).apply { setPadding(px(16), px(10), px(16), px(10)); background = round(C.FIELD, 18f) }
+                val forTv = text("For: ${forId?.let { pmap[it]?.name } ?: "Everyone"}", 16f, C.BLUE).apply { setPadding(px(16), px(10), px(16), px(10)); background = round(C.FIELD, 18f) }
                 val opts = listOf<Profile?>(null) + people
                 forTv.setOnClickListener { val i = (opts.indexOfFirst { it?.id == forId } + 1) % opts.size; forId = opts[i]?.id; forTv.text = "For: ${opts[i]?.name ?: "Everyone"}" }
                 val cr = hbox(this).apply { setPadding(0, px(14), 0, 0) }
@@ -1788,14 +1794,40 @@ class MainActivity : Activity(), Host {
                 cr.addView(costTv, lp(px(90), WRAP))
                 cr.addView(step("+", 1), lp(px(44), px(36))); cr.addView(step("+5", 5), lp(px(56), px(36)).apply { leftMargin = px(6) })
                 cr.addView(forTv.margins(px(24)))
-                cr.addView(View(this), lp(0, 1, 1f))
-                cr.addView(blueButton("Add") { v ->
-                    val t = ti.text.toString().trim(); if (t.isEmpty()) { toast("Give the reward a name"); return@blueButton }
-                    hideKb(v)
-                    val b = JSONObject().put("title", t).put("emoji", em.text.toString().trim().ifEmpty { "🎁" }).put("cost", cost).put("profile_id", forId ?: JSONObject.NULL)
-                    api.post("/api/rewards", b, { txt -> try { rewards = rewards + Parse.rewards(JSONArray().put(JSONObject(txt))) } catch (_: Exception) {}; refresh(); toast("Reward added"); settings("Rewards") }, { toast(it) })
-                }.apply { gravity = Gravity.CENTER }, lp(px(100), px(42)))
+                if (edit == null) {
+                    cr.addView(View(this), lp(0, 1, 1f))
+                    cr.addView(blueButton("Add") { v ->
+                        val t = ti.text.toString().trim(); if (t.isEmpty()) { toast("Give the reward a name"); return@blueButton }
+                        hideKb(v)
+                        val b = JSONObject().put("title", t).put("emoji", em.text.toString().trim().ifEmpty { "🎁" }).put("cost", cost).put("profile_id", forId ?: JSONObject.NULL)
+                        api.post("/api/rewards", b, { txt -> try { rewards = rewards + Parse.rewards(JSONArray().put(JSONObject(txt))) } catch (_: Exception) {}; refresh(); toast("Reward added"); settings("Rewards") }, { toast(it) })
+                    }.apply { gravity = Gravity.CENTER }, lp(px(100), px(42)))
+                }
                 body.addView(cr, lp(MATCH, WRAP))
+                if (edit != null) {
+                    // Helper has no PATCH/PUT for rewards (405); POST always creates a new id.
+                    // Save posts the new row first, then soft-deletes the old one so a failed create cannot drop the original.
+                    // Ledger rows keep ref reward:{oldId} and are not changed.
+                    val foot = hbox(this, Gravity.END).apply { setPadding(0, px(18), 0, 0) }
+                    foot.addView(greyButton("Cancel") { editingReward = null; settings("Rewards") })
+                    foot.addView(blueButton("Save") { v ->
+                        val t = ti.text.toString().trim(); if (t.isEmpty()) { toast("Give the reward a name"); return@blueButton }
+                        hideKb(v)
+                        val emoji = em.text.toString().trim().ifEmpty { "🎁" }
+                        if (t == edit.title && emoji == edit.emoji.ifEmpty { "🎁" } && cost == edit.cost && forId == edit.profile) {
+                            editingReward = null; settings("Rewards"); return@blueButton
+                        }
+                        val b = JSONObject().put("title", t).put("emoji", emoji).put("cost", cost).put("profile_id", forId ?: JSONObject.NULL)
+                        api.post("/api/rewards", b, { txt ->
+                            val created = try { Parse.rewards(JSONArray().put(JSONObject(txt))).firstOrNull() } catch (_: Exception) { null }
+                            api.call("DELETE", "/api/rewards/${edit.id}", null, {
+                                rewards = rewards.filter { it.id != edit.id } + listOfNotNull(created)
+                                refresh(); editingReward = null; toast("Saved"); settings("Rewards")
+                            }, { toast(it) })
+                        }, { toast(it) })
+                    }.margins(px(12)))
+                    body.addView(foot, lp(MATCH, WRAP))
+                }
             }
             "Wi-Fi" -> {
                 head("Family server")
