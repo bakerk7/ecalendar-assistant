@@ -9,7 +9,7 @@ Normalized event dict (all times are local wall time in the service TZ):
   master_id / original_start: set for a modified instance of a recurring series
   tags: list of profile ids read from extendedProperties.private, or None if absent
 """
-import json, os, threading, time, urllib.parse, urllib.request
+import json, os, re, threading, time, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -382,6 +382,15 @@ def _ics_time(v, tzid=None, is_date=False):
     return dt.strftime("%Y-%m-%dT%H:%M"), False
 
 
+# Kyle 2026-12-02: Jack never attends optional goalkeeper practices.
+_GK_RE = re.compile(r"goal\s*keeper", re.I)
+
+
+def is_goalkeeper_ics(ev):
+    """True when a PlayMetrics / ICS event is optional goalkeeper training."""
+    return bool(_GK_RE.search(ev.get("SUMMARY") or "") or _GK_RE.search(ev.get("DESCRIPTION") or ""))
+
+
 class IcsSource(CalendarSource):
     """Read-only public ICS feed (e.g. the PlayMetrics soccer team calendar a service account can't see)."""
     name = "ics"
@@ -400,6 +409,8 @@ class IcsSource(CalendarSource):
         out = []
         for e in parse_ics(self.fetch(url)):
             if "DTSTART" not in e:
+                continue
+            if is_goalkeeper_ics(e):
                 continue
             st, ad = _ics_time(e["DTSTART"], e.get("DTSTART_TZID"), e.get("DTSTART_DATE"))
             en = st

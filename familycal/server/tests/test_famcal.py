@@ -285,6 +285,37 @@ def test_ics_and_routing(env):
     assert len(soc) == 3 and all(r["profiles"] == ["jack"] for r in soc)
 
 
+
+def test_ics_skips_goalkeeper_events():
+    from famcal.sources import IcsSource, is_goalkeeper_ics
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "BEGIN:VEVENT\r\nUID:p1\r\nSUMMARY:Boys U9 Academy 2 White - Practice\r\n"
+        "DTSTART;TZID=America/Chicago:20261208T180000\r\n"
+        "DTEND;TZID=America/Chicago:20261208T190000\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:g1\r\nSUMMARY:Boys U9 Academy 2 White - Game\r\n"
+        "DTSTART;TZID=America/Chicago:20261212T100000\r\n"
+        "DTEND;TZID=America/Chicago:20261212T110000\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:gk1\r\nSUMMARY:Boys U9 Academy 2 White - Optional - Goal Keeper Training\r\n"
+        "DESCRIPTION:Optional training for anyone who wants to develop skills as a goal keeper.\r\n"
+        "DTSTART;TZID=America/Chicago:20261208T183000\r\n"
+        "DTEND;TZID=America/Chicago:20261208T193000\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:gk2\r\nSUMMARY:Club training\r\n"
+        "DESCRIPTION:Optional - GOALKEEPER clinic\r\n"
+        "DTSTART;TZID=America/Chicago:20270119T183000\r\n"
+        "DTEND;TZID=America/Chicago:20270119T193000\r\nEND:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    evs = IcsSource(fetch=lambda u: ics).list_events("https://x/cal.ics")[0]
+    assert [e["title"] for e in evs] == [
+        "Boys U9 Academy 2 White - Practice",
+        "Boys U9 Academy 2 White - Game",
+    ]
+    assert is_goalkeeper_ics({"SUMMARY": "Optional - Goal Keeper", "DESCRIPTION": ""})
+    assert is_goalkeeper_ics({"SUMMARY": "Practice", "DESCRIPTION": "skills as a goalkeeper"})
+    assert not is_goalkeeper_ics({"SUMMARY": "Boys U9 Academy 2 White - Practice", "DESCRIPTION": "Field 3"})
+
+
 def test_native_events_survive_full_sync(env):
     svc, fx, c = env
     svc.db.x("""INSERT INTO events(id,cal,title,description,location,start,end,all_day,exdates,origin,updated,deleted)
