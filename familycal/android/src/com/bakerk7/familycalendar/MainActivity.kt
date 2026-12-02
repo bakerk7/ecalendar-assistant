@@ -566,7 +566,10 @@ class MainActivity : Activity(), Host {
             val col = vbox(this).apply { background = round(mix(strong(p), .88f), 10f) }
             val head = hbox(this).apply { background = round(mix(strong(p), .55f), 12f); setPadding(px(10), px(4), px(12), px(4)) }
             head.addView(BmpView(this, Img.get("star3"), px(22))); head.addView(text("${p.stars}", 15f, C.INK).apply { setPadding(px(6), 0, 0, 0) })
-            col.addView(colHeader(p, head, 0, -1))
+            val hdr = colHeader(p, head, 0, -1)
+            hdr.isClickable = true
+            hdr.setOnClickListener { giveStars(p) }
+            col.addView(hdr)
             val mine = rewards.filter { it.profile == null || it.profile == p.id }
             if (mine.isEmpty()) col.addView(emptyState("emo${i % 3}", "Ready for a new goal?\nCreate a reward in the app"), lp(MATCH, 0, 1f))
             else {
@@ -593,6 +596,69 @@ class MainActivity : Activity(), Host {
 
     private fun redeem(r: Reward, p: Profile) = confirm("${r.emoji} ${r.title}", "Spend ${r.cost} stars from ${p.name}? (${p.stars} now)", "Redeem") {
         api.post("/api/rewards/${r.id}/redeem", JSONObject().put("profile_id", p.id), { toast("Enjoy, ${p.name}!"); refresh() }, { toast(it) })
+    }
+
+    /** Parent tool on the Rewards page: tap a profile header to give or take stars (POST /api/stars/adjust). Confirm before writing, like Redeem. */
+    private fun giveStars(p: Profile) {
+        val s = scrim()
+        val c = card(px(520)).apply { setPadding(px(28), px(24), px(28), px(24)) }
+        val h = hbox(this)
+        h.addView(text("Give points", 22f, C.INK, C.BOLD), lp(0, WRAP, 1f))
+        h.addView(closeX()); c.addView(h)
+        val who = hbox(this, Gravity.CENTER_VERTICAL).apply { setPadding(0, px(16), 0, px(6)) }
+        who.addView(Avatar(this, p, px(42)))
+        who.addView(text(p.name, 18f, C.INK, C.MED).apply { setPadding(px(10), 0, 0, 0) })
+        who.addView(text("⭐ ${p.stars} now", 15f, C.MUT).apply { setPadding(px(12), 0, 0, 0) })
+        c.addView(who)
+        c.addView(text("Use +1 / +5, type a custom amount, or take points away for a correction.", 14f, C.MUT, lines = 2).apply { setPadding(0, 0, 0, px(14)) })
+        var amt = 1
+        val amtTv = text("1", 22f, C.INK, C.MED).apply { gravity = Gravity.CENTER }
+        val custom = EditText(this).apply {
+            hint = "Custom"; setSingleLine(); gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fpx(16f))
+            background = round(C.FIELD, 8f); setPadding(px(10), px(10), px(10), px(10))
+        }
+        fun shown(): Int {
+            val typed = custom.text.toString().trim().toIntOrNull()
+            return (typed ?: amt).coerceAtLeast(1)
+        }
+        fun chip(lbl: String, n: Int) = text(lbl, 16f, C.BLUE, C.MED).apply {
+            gravity = Gravity.CENTER; background = round(C.FIELD, 18f)
+            setOnClickListener { custom.text.clear(); amt = n; amtTv.text = "$n" }
+        }
+        val row = hbox(this, Gravity.CENTER_VERTICAL)
+        row.addView(chip("+1", 1), lp(px(68), px(42)))
+        row.addView(chip("+5", 5), lp(px(68), px(42)).apply { leftMargin = px(8) })
+        row.addView(amtTv, lp(px(70), WRAP))
+        row.addView(custom, lp(0, px(42), 1f).apply { leftMargin = px(8) })
+        c.addView(row, lp(MATCH, WRAP))
+        val reason = EditText(this).apply {
+            hint = "Reason (optional)"; setSingleLine()
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fpx(16f))
+            background = round(C.FIELD, 8f); setPadding(px(14), px(12), px(14), px(12))
+        }
+        c.addView(reason, lp(MATCH, WRAP).apply { topMargin = px(14) })
+        fun apply(sign: Int) {
+            val n = shown()
+            val delta = sign * n
+            if (p.stars + delta < 0) { toast("${p.name} only has ${p.stars} stars"); return }
+            hideKb(reason); hideKb(custom)
+            val why = reason.text.toString().trim().ifEmpty { if (delta > 0) "manual give" else "manual correction" }
+            val title = if (delta > 0) "Give points" else "Take points"
+            val msg = (if (delta > 0) "Give $n ${if (n == 1) "star" else "stars"} to ${p.name}?" else "Take $n ${if (n == 1) "star" else "stars"} from ${p.name}?") +
+                " They have ${p.stars} now, ${p.stars + delta} after." + if (why.isNotEmpty()) "\n$why" else ""
+            val ok = if (delta > 0) "Give" else "Take"
+            confirm(title, msg, ok) {
+                api.post("/api/stars/adjust", JSONObject().put("profile_id", p.id).put("delta", delta).put("reason", why), {
+                    toast(if (delta > 0) "Gave $n to ${p.name}" else "Took $n from ${p.name}"); refresh()
+                }, { toast(it) })
+            }
+        }
+        val b = hbox(this, Gravity.END).apply { setPadding(0, px(22), 0, 0) }
+        b.addView(greyButton("Take") { apply(-1) })
+        b.addView(blueButton("Give") { apply(1) }.margins(px(12)))
+        c.addView(b, lp(MATCH, WRAP)); s.addView(c)
     }
 
     // ================================================================= door pills
@@ -1695,7 +1761,7 @@ class MainActivity : Activity(), Host {
             }
             "Rewards" -> {
                 head("Rewards")
-                body.addView(text("Kids earn stars by finishing chores and spend them on rewards from the Rewards page.", 14f, C.MUT, lines = 2).apply { setPadding(0, 0, 0, px(14)) })
+                body.addView(text("Kids earn stars by finishing chores and spend them on rewards from the Rewards page. Tap a profile there to give or take points.", 14f, C.MUT, lines = 3).apply { setPadding(0, 0, 0, px(14)) })
                 if (rewards.isEmpty()) row("No rewards yet", null, false)
                 for (r in rewards) {
                     val who = r.profile?.let { pmap[it]?.name } ?: "Everyone"
